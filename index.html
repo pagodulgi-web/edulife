@@ -1043,6 +1043,11 @@ const ageF=()=>S.age<=31?1:Math.max(0.18,1-(S.age-31)*0.055);
 const KIND_LOVE={school:1.3,inst:1.15,office:1,hq:0.8,moe:0.75,train:1,abroad:0.7,ext:1};
 const KIND_BREAK={school:.04,inst:.07,office:.11,hq:.16,moe:.18,train:.05,abroad:.25,ext:.1};
 const curKind=()=>S.post?S.post.kind:'train';
+/* v46.51: 근무지 결별 위험 — 같은 기관 사내 연인은 없음, 다른 기관 사내 연인은 절반, 2년 넘게 사귀면 절반 */
+function brkP(ot){const r=S.rel;if(!r||r.status!=='dating')return 0;let p=(KIND_BREAK[curKind()]||.08)+(ot&&S.lastAct==='overtime'?0.06:0);
+  if(r.pid){const n=NPC(r.pid);if(n&&n.withMe)return 0;p*=0.5}if(S.svc-(r.since??S.svc)>=4)p*=0.5;return p}
+function proposeDue(){const r=S.rel;if(!r||r.status!=='dating'||r.propAsk)return null;const d=S.svc-(r.since??S.svc);if(d<2||(d<4&&Math.random()>=0.5))return null;
+  const i=LEV.findIndex(e=>e.id==='propose');if(i<0)return null;r.propAsk=1;return {life:i,obj:{}}}
 function partnerName(){const r=S.rel;if(!r||!r.pid&&!r.ext)return '';return r.pid?NPC(r.pid).name:r.ext.name}
 function spouseIncome(){const r=S.rel;if(!r||r.status!=='married')return 0;if(r.pid){const n=NPC(r.pid);return n&&!n.retired?Math.round((PAY_BASE[n.rank||6]+Math.floor(spSvc(n))*7)*1.3*(n.leave>0?0.5:1)):0}return r.ext&&!r.ext.retired?Math.round(r.ext.inc||0):0}
 // 회사원 배우자: 해마다 연봉 인상(평균 3% 안팎, 경력 초반일수록 크게), 회사 정년 60세에 은퇴
@@ -1125,7 +1130,7 @@ const LEV=[
   ['소개를 부탁해 본다',()=>{S.wantIntro=true;S.stress+=3;return '다음 소개팅 기회가 늘었다'}]]},
  {id:'propose',w:()=>S.rel.status==='dating'&&S.svc-S.rel.since>=2,cand:()=>({}),
   t:()=>`${partnerName()}와 만난 지 ${((S.svc-S.rel.since)/2).toFixed(1)}년. 결혼 이야기가 조심스럽게 오간다.`,c:[
-  ['결혼하자고 말한다',()=>{const p=(0.58+LOOKF()*0.06+CHMF()*0.05+famF()*0.1+(has('house2')||has('house3')?0.2:has('house1')?0.08:0)+(S.money>=3000?0.08:0))*Math.sqrt(ageF());if(Math.random()<p)return marry();if(Math.random()<0.4)return breakUp('"아직은 아닌 것 같아." 결국 헤어졌다');S.stress+=8;return '대답을 미뤘다. 조금 더 만나 보기로 했다 · 스트레스 +8'}],
+  ['결혼하자고 말한다',()=>{const p=(0.58+LOOKF()*0.06+CHMF()*0.05+famF()*0.1+(has('house2')||has('house3')?0.2:has('house1')?0.08:0)+(S.money>=1500?0.08:0))*Math.sqrt(ageF());if(Math.random()<p)return marry();if(Math.random()<0.4)return breakUp('"아직은 아닌 것 같아." 결국 헤어졌다');S.stress+=8;return '대답을 미뤘다. 조금 더 만나 보기로 했다 · 스트레스 +8'}],
   ['조금 더 연애하자고 한다',()=>{S.rel.since=S.svc-1;if(Math.random()<0.2)return breakUp('미래를 이야기하지 않는 관계에 지쳤다며 이별을 통보받았다');return '연애를 이어 가기로 했다'}],
   ['헤어지자고 한다',()=>breakUp('헤어졌다')]]},
  {id:'fight',w:()=>S.rel.status==='dating',cand:()=>({}),
@@ -2606,20 +2611,23 @@ function famScore(){const sp=govSp()||S.npcs.find(n=>n.role==='배우자');retur
 function routeTick(){if(S.post&&S.post.kind==='school'&&!S.leave){S.schH=(S.schH||0)+1;if(S.route==='school'){S.stress-=2;if(isMarried()){const sp=govSp()||S.npcs.find(n=>n.role==='배우자'&&!n.retired);if(sp&&Math.random()<0.3)aff(sp,2)}}}}
 // 퇴직 후 인생 2막
 function afterLife(){if(S.after)return;const yrs=svcYears(),f=famF(),c=CHMF(),l=LOOKF(),opts=[];
-  if(yrs>=15)opts.push(['admin','행정사 사무소 개업',0.5+((S.st.net??30)-50)*0.006+c*0.15+(S.rank<=5?0.1:0)]);
+  if(yrs>=15&&S.rank<=6)opts.push(['priv','사립학교 행정실장 재취업',0.5+((S.st.net??30)-50)*0.006+c*0.15+(S.rank<=5?0.1:0)]);
   opts.push(['cafe','학교 앞 북카페 창업',0.35+f*0.35+c*0.1+l*0.05]);
   if(S.money>=15000)opts.push(['rent','상가 임대 (재테크)',0.55+(S.money>=40000?0.15:0)]);
   if(S.rank<=5||bestSpec())opts.push(['lect','교육행정 강사·컨설턴트',0.45+(S.st.plan-50)*0.006+c*0.1]);
   let o=null;if(S.route==='school'&&Math.random()<0.6)o=opts.find(x=>x[0]==='cafe');if(!o)o=opts.slice().sort((a,b)=>b[2]+Math.random()*0.3-a[2]-Math.random()*0.3)[0];
+  if(o[0]==='priv'&&Math.random()<(S.rank<=4?0.6:0.4))o=['pub','교육 관련 공공기관 계약직',o[2]];
   const ok=Math.random()<clamp(o[2],0.12,0.9);let m=0;const st=[];
-  if(o[0]==='admin'){m=ok?RI(4000,9000):RI(200,800);st.push('공무원 15년 이상 경력으로 행정사 1차 시험을 면제받고 2차에 합격했다.');st.push(ok?`학교·교육청 인허가와 행정심판 대리 의뢰가 꾸준히 들어온다. 사무소 10년 수입 <b>${manwon(m)}</b>.`:`사무소를 열었지만 의뢰가 많지 않았다. 용돈벌이 정도 · ${manwon(m)}.`)}
+  if(o[0]==='pub'){const org=pick(['학교안전공제회','교직원공제회','시 평생교육진흥원','학교시설 안전 점검 기관']);m=ok?RI(4000,9000):RI(500,1200);st.push(`${(S.st.net??30)>=55?'예전 동료가 귀띔해 준 ':''}${org} 경력직 채용 공고에 지원해 계약직으로 일하게 됐다.${S.rank<=4?' 4급 이상 퇴직자라 공직자윤리위원회 취업심사부터 거쳤다.':''}`);st.push(ok?`학교 현장과 교육청 절차를 다 아는 사람이라 일을 금방 익혔다. 계약을 몇 차례 연장했다. 소득이 늘어 깎인 연금을 빼고 실제로 늘어난 수입 <b>${manwon(m)}</b>.`:`공무원 때와 다른 성과 평가 방식에 적응하지 못해 첫 계약만 채우고 나왔다 · ${manwon(m)}.`)}
+  else if(o[0]==='priv'){m=ok?RI(4000,9000):RI(500,1200);st.push(`${(S.st.net??30)>=55?'함께 일했던 선배의 추천으로 ':''}한 사학법인의 행정실장 공모에 지원해 계약직으로 채용됐다.${S.rank<=4?' 4급 이상 퇴직자라 공직자윤리위원회 취업심사부터 거쳤다.':''}`);st.push(ok?`학교회계와 법인 회계, 교육청 감사 대응까지 공립학교에서 쌓은 경험이 그대로 쓰였다. 계약을 몇 차례 연장해 몇 해를 더 일했다. 소득이 늘어 깎인 연금을 빼고 실제로 늘어난 수입 <b>${manwon(m)}</b>.`:`사립학교 일은 공립과 달랐다. 법인 이사장과 업무 방식이 맞지 않아 첫 계약 기간만 채우고 나왔다 · ${manwon(m)}.`)}
   else if(o[0]==='cafe'){m=ok?RI(3000,7000):-RI(1500,3000);st.push('퇴직금 일부로 학교 정문 앞에 작은 북카페를 열었다.');st.push(ok?`하굣길 아이들과 학부모들의 단골집이 됐다. ${S.route==='school'?'행정실장 시절 얼굴을 아는 학부모들이 먼저 찾아왔다. ':''}10년 순수익 <b>${manwon(m)}</b>.`:`임대료를 버티지 못하고 3년 만에 문을 닫았다 · ${manwon(m)}.`)}
   else if(o[0]==='rent'){m=ok?RI(5000,12000):-RI(800,2000);st.push('모아 둔 자산으로 역세권 상가를 샀다.');st.push(ok?`월세가 연금 옆에 또 하나의 월급이 됐다. 10년 임대 수익 <b>${manwon(m)}</b>.`:`공실이 길어져 관리비만 나갔다 · ${manwon(m)}.`)}
   else{m=ok?RI(2000,5000):RI(100,400);st.push('교육청 연수원과 대학 평생교육원에서 강의를 시작했다.');st.push(ok?`현장 경험이 담긴 강의가 입소문을 탔다. 10년 강의료 <b>${manwon(m)}</b>.`:`강의 요청이 드문드문 들어온다 · ${manwon(m)}.`)}
   const ks=S.children.filter(k=>k.path);if(ks.length)st.push(`아이들 소식: ${ks.map(k=>`${esc(k.name)}은(는) <b>${esc(k.path)}</b>`).join(', ')}.`);
   if(S.route==='school')st.push('학교 노선을 택한 덕에 아이들 운동회와 졸업식을 거의 놓치지 않았다.');
   S.money+=m;S.after={k:o[0],n:o[1],ok,m,story:st}}
-function afterHTML(){const a=S.after;if(!a)return '';return `<div class="section afterlife"><span class="label">퇴직 후 인생 2막 · ${esc(a.n)} ${a.ok?'· 성공':''}</span><ul>${a.story.map(l=>`<li>${l}</li>`).join('')}</ul></div>`}
+function fixAfter53(){const a=S&&S.after;if(!a||a.k!=='admin')return;a.k='priv';a.n='사립학교 행정실장 재취업';a.story=(a.story||[]).filter(l=>!/행정사|사무소/.test(l));a.story.unshift('한 사학법인의 행정실장 공모에 지원해 계약직으로 채용됐다.',a.ok?`학교회계와 법인 회계, 교육청 감사 대응까지 공립학교에서 쌓은 경험이 그대로 쓰였다. 소득이 늘어 깎인 연금을 빼고 실제로 늘어난 수입 <b>${manwon(a.m||0)}</b>.`:`사립학교 일은 공립과 달랐다. 첫 계약 기간만 채우고 나왔다 · ${manwon(a.m||0)}.`)}
+function afterHTML(){fixAfter53();const a=S.after;if(!a)return '';return `<div class="section afterlife"><span class="label">퇴직 후 인생 2막 · ${esc(a.n)} ${a.ok?'· 성공':''}</span><ul>${a.story.map(l=>`<li>${l}</li>`).join('')}</ul></div>`}
 
 /* ---------- v31: 비위와 배드 엔딩 ---------- */
 function sin(k){S.sin=S.sin||{};S.sin[k]=(S.sin[k]||0)+1;return S.sin[k]}
@@ -4233,8 +4241,10 @@ function maybeEvent(){
   if(S.rank>=5&&S.rank<=7&&S.age>=30&&S.age<=48&&!S.hh&&S.moe===0&&Math.random()<0.02){S.hh=1;return openX('headhunt')}
   if(S.rank<=6&&Math.random()<0.13){const c=storyCand();if(c.length){const n=pick(c);return openX('story',{s:RI(0,STORY.length-1),nid:n.id})}}
   if(isMarried()&&S.kidPlan==null&&S.age<=46&&S.svc-(S.marSvc||0)>=1){const i=LEV.findIndex(e=>e.id==='plan');S.ev={life:i,obj:{}};S.phase='event';log(LEV[i].t(),'ev');render();save();return true}
+  {const bi=LEV.findIndex(e=>e.id==='baby');let ok=false;if(bi>=0&&S.kidPlan&&S.children.length<kidCap()&&S.age<=39&&Math.random()<0.4){try{ok=LEV[bi].w()}catch(e){}}if(ok){S.ev={life:bi,obj:{}};S.phase='event';log(LEV[bi].t(),'ev');render();save();return true}}
   if(Math.random()>0.75)return false;
   if(S.rel.status==='single'&&!S.rel.solo&&Math.random()<0.32*ageF()*KIND_LOVE[curKind()]*(1+LOOKF()*0.25+famF()*0.3)*(S.wantIntro?1.6:1)){S.wantIntro=false;if((Math.random()<0.4&&openMatch('동기'))||(Math.random()<0.45&&openMatch('선후배'))||openMatch('소개팅'))return true}
+  {const pe=proposeDue();if(pe){S.ev=pe;S.phase='event';log(LEV[pe.life].t(lifeObj(pe.obj)),'ev');render();save();return true}}
   if(Math.random()<0.3){const le=pickLifeEvent();if(le==='open')return true;if(le){S.ev=le;S.phase='event';log(LEV[le.life].t(lifeObj(le.obj)),'ev');render();save();return true}}
   if(Math.random()<0.45){const pr=pickNpcEvent();if(pr){const [i,id]=pr;S.ev={npc:i,id};S.phase='event';log(NEV[i].t(NPC(id)),'ev');render();save();return true}}
   const pool=EV.filter(e=>{try{return e.w()}catch(_){return false}});if(!pool.length)return false;
@@ -4272,7 +4282,7 @@ function endHalf(withEval){
     S.stress+=8*p.sx; S.hp-=4;
   }
   const pay=monthlyPay(), bonusPay=withEval?({S:420,A:280,B:140,C:0}[S.grades[S.grades.length-1]]||0):0;
-  const living=Math.round((pay*6*(isMarried()?0.6:0.66)+S.children.filter(k=>kidAge(k)<25).length*180)*(hasP('saver')?0.88:1)+(S.union?12:0));
+  const living=Math.round((pay*6*(isMarried()?0.6:0.66)+S.children.filter(k=>kidAge(k)<25).length*180+living52()*6)*(hasP('saver')?0.88:1)+(S.union?12:0));
   const sInc=spouseIncome();
   S.money+=pay*6-living+bonusPay+(S.onLeave?-((S.leaveKind==='돌봄'||(S.leaveKind==='육아'&&S.leaveHalf>2))?pay*6:pay*3):0)+Math.round(sInc*6*0.45);S.earned=(S.earned||0)+pay*6+bonusPay;
   if(withEval)log(`보수 · 월 ${manwon(pay)} × 6개월${bonusPay?` + 성과상여금 ${manwon(bonusPay)}`:''} ${sInc?` · 배우자 맞벌이 저축 +${manwon(Math.round(sInc*6*0.45))}`:''} · 생활비 −${manwon(living)} · 자산 <b>${manwon(S.money)}</b>`,'res');
@@ -4281,7 +4291,7 @@ function endHalf(withEval){
   S.onLeave=false;spTick();
   itemTick();(S.perks||[]).forEach(k=>{const p=PERKS[k];if(p&&p.tk)fx(p.tk)});{const t=TRAITS[S.trait];if(t&&t.tk)fx(t.tk)}shopRotTick();spPayTick();if(isMarried())S.stress-=4;
   driftCoworkers();npcTick();bffTick();specTick();(S.pending||[]).forEach(x=>log(x,'good'));S.pending=[];if(S.patron>0&&Math.random()<0.15)S.patron--;
-  if(S.rel.status==='dating'&&Math.random()<(KIND_BREAK[curKind()]||.08)+(S.lastAct==='overtime'?0.06:0)){log(breakUp(`${KTAG[curKind()]||''} 업무가 몰아치는 사이 ${esc(partnerName())}와의 연락이 뜸해졌다. 결국 이별했다`),'bad')}if(S.news.length>12)S.news=S.news.slice(-12);
+  if(S.rel.status==='dating'&&Math.random()<brkP(1)){log(breakUp(`${KTAG[curKind()]||''} 업무가 몰아치는 사이 ${esc(partnerName())}와의 연락이 뜸해졌다. 결국 이별했다`),'bad')}if(S.news.length>12)S.news=S.news.slice(-12);
   invTick();if(S.weekend>0){S.weekend--;S.stress+=3}
   healthTick();
   S.evMod=0;S.actMod=0;
@@ -4323,7 +4333,9 @@ function ending(){
   if(r>=4){const fs=famScore(),gk=goodKids(),sch=S.route==='school';
     if(r===5&&sch&&(S.schH||0)>=16&&fs>=8)return ['학교와 가족을 모두 지킨 사무관',`지방행정사무관 · 마지막 보직 ${t}. 학교 노선을 지키며 사무관까지 올랐고, 저녁마다 가족과 식탁에 둘러앉았다.`];
     if(gk>=2)return ['자녀 농사 대풍년',`${SHORT[r]} · ${t}. 아이들이 저마다 자기 길에서 자리를 잡았다. ${S.children.filter(k=>k.path).map(k=>esc(k.name)+'은(는) '+esc(k.path)).join(', ')}.`];
-    if(S.after&&S.after.ok&&['cafe','rent','admin'].includes(S.after.k)&&fs>=6)return ['인생 2막의 사장님',`${SHORT[r]} · ${t}로 퇴직한 뒤 ${S.after.n}으로 두 번째 인생을 활짝 열었다.`];
+    fixAfter53();if(S.after&&S.after.ok&&['cafe','rent'].includes(S.after.k)&&fs>=6)return ['인생 2막의 사장님',`${SHORT[r]} · ${t}로 퇴직한 뒤 ${S.after.n}으로 두 번째 인생을 활짝 열었다.`];
+    if(S.after&&S.after.ok&&S.after.k==='pub'&&fs>=6)return ['다시 출근하는 교육 전문가',`${SHORT[r]} · ${t}로 퇴직한 뒤 교육 관련 공공기관에서 다시 일했다. 연금 위에 급여가 한 줄 더 생겼다.`];
+    if(S.after&&S.after.ok&&S.after.k==='priv'&&fs>=6)return ['다시 학교로 출근하는 행정실장',`${SHORT[r]} · ${t}로 퇴직한 뒤 사립학교 행정실장으로 다시 출근했다. 연금 위에 급여가 한 줄 더 생겼다.`];
     if(r===6&&t==='행정실장'&&sch&&fs>=7)return ['저녁이 있는 행정실장','6급 행정실장. 승진 경쟁 대신 학교를 택했고, 그 덕에 아이들 운동회와 졸업식을 한 번도 놓치지 않았다.'];
     if(fs>=(r===4?11:9))return ['가족이 가장 큰 훈장',`${SHORT[r]} · ${t}. 큰 직함보다 더 큰 것을 남겼다. 퇴임식 맨 앞줄에 가족이 앉아 있었다.`]}
   if(r===4)return ['"과장님"으로 불린 서기관','지방서기관. 한 조직을 책임지는 자리까지 올랐다.'];
@@ -4443,7 +4455,7 @@ function spCard(){const n=govSp();if(!n)return '';const p=n.wp;
 function relStatus(){
   const r=S.rel||{};
   if(r.status==='married')return `기혼 · ${esc(partnerName())}${r.pid?` (${spRel(NPC(r.pid))}, 공무원 맞벌이)`:r.ext?` (${esc(r.ext.job)}, 소개팅)`:''} · ${r.at} 결혼${spouseIncome()?` · 배우자 월 ${manwon(spouseIncome())}${r.ext&&r.ext.inc0&&r.ext.inc>r.ext.inc0?` (결혼 때보다 +${Math.round((r.ext.inc/r.ext.inc0-1)*100)}%)`:''}`:r.ext&&r.ext.retired?' · 배우자 은퇴':' · 외벌이'}${S.children.length?` · 자녀 ${S.children.map(k=>esc(k.name)+'('+kidAge(k)+'세'+(k.path?', '+esc(k.path):'')+')').join(', ')}`:''}`;
-  if(r.status==='dating')return `♥ 연애 중 · ${esc(partnerName())}${r.pid?(NPC(r.pid).role==='동기'?' (동기)':` (${NPC(r.pid).senior?'선배':'후배'} 교행 공무원)`):r.ext?` (${esc(r.ext.job)})`:''} · 근무지 결별 위험 ${Math.round(((KIND_BREAK[curKind()]||.08))*100)}%/반기`;
+  if(r.status==='dating')return `♥ 연애 중 · ${esc(partnerName())}${r.pid?(NPC(r.pid).role==='동기'?' (동기)':` (${NPC(r.pid).senior?'선배':'후배'} 교행 공무원)`):r.ext?` (${esc(r.ext.job)})`:''} · ${brkP(0)?`근무지 결별 위험 ${Math.round(brkP(0)*100)}%/반기`:'같은 기관 근무 · 근무지 결별 위험 없음'}`;
   return r.solo?'미혼 · 혼자의 삶을 선택':`${S.divN?`이혼 ${S.divN}회`:'미혼'}${S.exes?` · 이별 ${S.exes}번`:''}`;
 }
 function guideHTML(){
@@ -4500,7 +4512,7 @@ function relAct(id,k){
   else if(k==='clash'){S.stress-=6;S.st.rep-=1;r=`${nm}에게 할 말을 했다 · ${aff(n,-RI(8,15))} · 스트레스 −6 · 평판 −1`;if(n.villain&&Math.random()<0.3){r+=' · 그 뒤로는 나를 함부로 대하지 못한다';n.villain=null}}
   else if(k==='confess'){const pp=clamp(0.3+LOOKF()*0.1+CHMF()*0.05+(n.aff-35)*0.012+(S.st.rep-50)*0.004,0.15,0.8);if(Math.random()<pp){startDating('npc',n);S.stress-=8;r=`용기를 내 ${nm}에게 마음을 전했다. <b>연애를 시작했다</b> · 스트레스 −8`}else{S.stress+=6;n.rejected=1;r=`${nm}에게 고백했지만 "좋은 동료로 지내자"는 답이 돌아왔다 · ${aff(n,-8)} · 스트레스 +6`}}
   else if(k==='date'){S.money-=20;S.stress-=6;r=`${nm}와(과) 데이트를 했다 · ${aff(n,RI(4,8))} · 스트레스 −6 · 자산 −20만원`}
-  else if(k==='propose'){const pp=(0.5+LOOKF()*0.05+CHMF()*0.05+famF()*0.1+(n.aff-40)*0.008+(has('house2')||has('house3')?0.15:has('house1')?0.06:0)+(S.money>=3000?0.06:0))*Math.sqrt(ageF());r=Math.random()<pp?`${nm}에게 프러포즈했다. 대답은 "응". `+marry():Math.random()<0.3?breakUp(`${nm}이(가) 아직은 아니라며 이별을 고했다`):(S.stress+=8,`${nm}이(가) 대답을 미뤘다 · 스트레스 +8`)}
+  else if(k==='propose'){const pp=(0.5+LOOKF()*0.05+CHMF()*0.05+famF()*0.1+(n.aff-40)*0.008+(has('house2')||has('house3')?0.15:has('house1')?0.06:0)+(S.money>=1500?0.06:0))*Math.sqrt(ageF());r=Math.random()<pp?`${nm}에게 프러포즈했다. 대답은 "응". `+marry():Math.random()<0.3?breakUp(`${nm}이(가) 아직은 아니라며 이별을 고했다`):(S.stress+=8,`${nm}이(가) 대답을 미뤘다 · 스트레스 +8`)}
   else if(k==='pursue'){sin('stalk');n.pur=(n.pur||0)+1;S.st.rep-=3;S.stress+=4;
     if(n.pur>=3||(n.pur===2&&Math.random()<0.5)||Math.random()<0.03){log(`▶ 📱 거절 의사를 밝힌 ${nm}에게 연락을 이어 갔다 · ${aff(n,-25)}`,'res');log(badEnd('stalk'),'bad');return}
     if(n.pur===2){rec('징계','감봉 1월 (원치 않는 지속적 연락)');S.penalty=Math.max(S.penalty||0,4);S.evMod=(S.evMod||0)-8;r=`${nm}이(가) 감사관실에 신고했다. 접근 금지 조치와 함께 징계를 받았다 · ${aff(n,-30)} · 평판 −3 · <b class="vil">한 번 더 연락하면 형사 처벌과 해임이다</b>`}
@@ -4933,7 +4945,7 @@ function relCore(n,used){const a=n.aff,out=[],era=Math.floor((S.svc||0)/4);
   return out.join(' ')}
 /* ---------- v42: 라이벌이 다른 길로 떠나는 경우 (낮은 확률) ---------- */
 const RVPATH=[
- ['로스쿨 진학',['로스쿨에 합격해 공직을 떠났다.','변호사가 되어 교육·행정 소송을 주로 맡았다. 교육청 소송의 상대편 대리인으로 다시 만난 적도 있다.','로스쿨을 마쳤지만 변호사 시험에 거듭 떨어져 행정사로 일했다.']],
+ ['로스쿨 진학',['로스쿨에 합격해 공직을 떠났다.','변호사가 되어 교육·행정 소송을 주로 맡았다. 교육청 소송의 상대편 대리인으로 다시 만난 적도 있다.','로스쿨을 마쳤지만 변호사 시험에 거듭 떨어져 법률사무소 사무장으로 일했다.']],
  ['대기업 이직',['대기업 경력직 공채에 붙어 공직을 떠났다.','대기업 임원까지 올라 연봉으로는 비교가 안 되는 사람이 됐다.','대기업에서 몇 년 버티다 결국 공공기관으로 돌아왔다.']],
  ['교육부 전출',['교육부 전출 시험에 합격해 세종으로 떠났다.','교육부에서 과장까지 올라 전국 교육청에 공문을 내려보내는 사람이 됐다.','교육부의 야근 문화에 지쳐 지방 국립대 교직원으로 옮겼다.']],
  ['창업',['사표를 내고 에듀테크 스타트업을 차렸다.','회사가 크게 성공해 학교 납품 1위 업체가 됐다. 교육청 입찰장에서 마주친 적도 있다.','회사는 3년 만에 문을 닫았다. 그래도 후회는 없다고 했다.']],
@@ -4958,8 +4970,8 @@ function itemCard(i,isNew){const can=buyOK(i);let badge,price,d,own=false;
   if(i.line){const cur=lineItem(i.line),max=ITEMS.filter(x=>x.line===i.line).length;own=!!cur&&cur.id===i.id;const ti=tradeIn(i);
     badge=`<span class="ity perm">♾️ 영구 · ${i.tier}/${max}단계</span>`;d=itemDesc(i,cur&&cur.tier<i.tier?cur:null);
     price=own?'✅ 보유 중 · 효과 적용 중':`💰 ${manwon(itemCost(i))}${cur?` <small>(${esc(cur.n)} 반납${ti?' '+manwon(ti)+' 차감':''} · 업그레이드)</small>`:''}${S.money<itemCost(i)?' · 돈 부족':''}`}
-  else{const n=buffN(i.id);badge=i.dur?`<span class="ity keep">⏳ ${i.dur/2}년간 지속 · 겹쳐 쓰기 가능</span>`:`<span class="ity once">⚡ 즉시 1회 · 여러 번 구매 가능</span>`;d=itemDesc(i);
-    price=boughtNow(i.id)?'✅ 이번 반기에 샀음 · 다음 반기에 다시':`💰 ${manwon(i.price)}${S.money<i.price?' · 돈 부족':''}`;if(n)price+=` · 지금 ${n}개 적용 중`}
+  else{const n=buffN(i.id);badge=i.dur?`<span class="ity keep">⏳ ${i.dur/2}년간 지속 · 끝나면 다시 구매</span>`:`<span class="ity once">⚡ 즉시 1회 · ${i.tc==='learn'?'같은 강의는 한 번만':'1년에 한 번'}</span>`;d=itemDesc(i);
+    price=shopLim52(i)?'🔒 '+shopLim52(i):boughtNow(i.id)?'✅ 이번 반기에 샀음':`💰 ${manwon(i.price)}${S.money<i.price?' · 돈 부족':''}`;if(n)price+=` · 지금 ${n}개 적용 중`}
   return `<button class="act item${can?'':' dis'}${own?' own':''}" data-a="buy:${i.id}" ${can?'':'disabled'}><i class="ico2" aria-hidden="true">${itemIcon(i)}</i><b>${esc(i.n)}${isNew?' <span class="tag">NEW</span>':''}</b>${badge}<span class="ichips">${stChips(d)}</span><span class="iprice">${price}</span></button>`}
 function shopHTML(){const yrOK=i=>!i.yr||S.year>=i.yr;
   const perm=Object.keys(PLINE).map(l=>{const cur=lineItem(l),all=ITEMS.filter(i=>i.line===l&&yrOK(i)),show=all.filter(i=>!cur||i.tier>=cur.tier);if(!all.length)return '';
@@ -4970,7 +4982,7 @@ function shopHTML(){const yrOK=i=>!i.yr||S.year>=i.yr;
   const rot=S.shopRot&&S.shopRot.ids.length?`<details class="scat" open data-sc="rot"><summary><span>✨ <b>이번 시즌 한정</b></span><em>${Math.max(0.5,(S.shopRot.until-S.svc)/2)}년 뒤 교체</em></summary><div class="sgrid">${S.shopRot.ids.map(ITEM).filter(Boolean).map(i=>itemCard(i,1)).join('')}</div></details>`:'';
   return `<p class="prompt">상점 · 보유 자산 <b class="num">${manwon(S.money)}</b> · 사도 반기는 넘어가지 않습니다.</p>`+
    `<p class="cat">♾️ 영구 소장품 · 분류마다 하나만 가질 수 있고, 더 좋은 것을 사면 기존 것을 반납하고 업그레이드됩니다</p>`+perm+
-   `<p class="cat">⏳ 기간·일시 아이템 · 여러 번 사서 효과를 겹칠 수 있습니다 (같은 품목은 반기에 한 번)</p>`+rot+temp+btn('shopclose','상점 닫기','반기 선택으로 돌아가기','primary')}
+   `<p class="cat">⏳ 기간·일시 아이템 · 분류마다 반기에 하나씩 살 수 있고, 강의는 같은 것 한 번, 회복·여가·인맥은 같은 품목 1년에 한 번, 구독은 끝난 뒤 다시 살 수 있습니다</p>`+rot+temp+btn('shopclose','상점 닫기','반기 선택으로 돌아가기','primary')}
 function mini(g,l){const f=(x,gain)=>String(x||'').replace(/^(얻는|잃는) 것:\s*/,'').split(/·|,(?!\d{3})/).map(t=>t.trim()).filter(Boolean).slice(0,gain?2:1).map(t=>{
   const nm=t.replace(/\(.*?\)/g,'').replace(/(크게|조금)?\s*[↑↓].*$/,'').replace(/\s*[+−-]\s*\d.*$/,'').trim().slice(0,5);
   const dn=gain?/↓|−\s*\d|-\s*\d/.test(t):!/↑|\+\s*\d/.test(t);const a=dn?'▼︎':'▲︎';return nm+(/크게/.test(t)?a+a:/조금/.test(t)?(dn?'▽':'△'):a)}).join(' ');
@@ -5520,7 +5532,7 @@ function twistDue(){if(svcYears()<16||(S.twN||0)>=2||S.leave||(S.twLast&&S.svc-S
   if(k==='tw_grudge'){const n=grC.sort((a,b)=>a.aff-b.aff)[0];return openX(k,{nid:n.id})}
   const h=S.hist[Math.min(S.hist.length-1,RI(0,2))];return openX('tw_audit',{org:h?postName(h.post):'첫 근무지',y:h?parseInt(date())-parseInt(h.d):15,w:pick(['보조금 정산','수의계약','초과근무수당 결재','물품 구매','출장비 정산'])})}
 XEV.tw_audit={t:d=>`<b class="vil">⚡ 반전 · 숨겨진 과거</b><br>${d.y}년 전 <b>${esc(d.org)}</b>에서 내 이름으로 처리한 ${d.w} 서류가 이번 감사에서 튀어나왔다. 그땐 다들 그렇게 했지만, 지금 기준으로는 '부적정'이다. 순탄하던 판이 흔들린다.`,c:d=>[
- ['사실대로 인정하고 책임진다',()=>{S.stress+=6;S.st.rep-=2;S.evMod=(S.evMod||0)-6;if(Math.random()<0.5)return '솔직함이 참작됐다 · 평판 −2 · 근평 감점 · '+fx('rec:경고 (옛 '+d.w+' 부적정)');S.penalty=Math.max(S.penalty||0,2);rec('징계',`견책 (옛 ${d.w} 부적정)`);return '<b class="vil">견책</b> · 1년 승진 제한 · 평판 −2'},'가벼운 처분 · 근평 감점'],
+ ['사실대로 인정하고 책임진다',()=>{S.stress+=6;S.st.rep-=2;S.evMod=(S.evMod||0)-6;if(Math.random()<0.7)return '솔직함이 참작됐다 · 평판 −2 · 근평 감점 · '+fx('rec:경고 (옛 '+d.w+' 부적정)');S.penalty=Math.max(S.penalty||0,2);rec('징계',`견책 (옛 ${d.w} 부적정)`);return '<b class="vil">견책</b> · 1년 승진 제한 · 평판 −2'},'가벼운 처분 · 근평 감점'],
  ['옛 기록을 뒤져 소명한다',()=>{S.hp-=6;if(Math.random()<0.35+(S.st.work-60)*0.012){S.st.rep+=3;S.st.work+=1;return `${d.y}년 전 결재 메모를 찾아냈다. 무혐의 · 평판 +3 · 실무 +1 · 체력 −6`}S.penalty=Math.max(S.penalty||0,2);S.st.rep-=6;rec('징계',`견책 (옛 ${d.w} 부적정)`);return '찾은 기록이 오히려 불리했다. <b class="vil">견책</b> · 평판 −6 · 체력 −6'},'실무가 높을수록 유리'],
  ['당시 결재권자에게 책임을 돌린다',()=>{if(Math.random()<0.5){S.st.net-=4;return '책임은 피했지만 옛 상사들 사이에 말이 돌았다 · 인맥 −4'}const p=bigPen(1,`옛 ${d.w} 부적정 및 책임 전가`);S.st.rep-=10;return `책임 전가가 드러났다. <b class="vil">${p}</b> · 평판 −10`},'50% 무사 · 50% 중징계']]};
 XEV.tw_pay={t:d=>{const n=xn(d);return `<b>⚡ 반전 · 오래전의 은혜</b><br>${d.y}년 전 함께 일했던 <b>${esc(n.name)}</b>에게서 연락이 왔다. ${n.retired?'퇴직 후 지역 교육계 원로가 된':n.rank&&n.rank<=4?`지금은 ${esc(n.post||RANKS[n.rank])}인`:'지금은 요직에 있는'} 그가 말한다. "그때 네가 도와준 걸 한 번도 잊은 적 없어. 이번엔 내가 갚을 차례야."`},c:d=>{const n=xn(d);return [
@@ -5687,7 +5699,7 @@ const coreName=u=>{const m=String(u||'').match(CORE_RE);return m?m[1]:null};
 function coreDepts(){return [...new Set(S.hist.filter(h=>h.post&&h.post.kind==='hq'&&(h.rank===5||h.rank===6)).map(h=>coreName(h.post.unit)).filter(Boolean))]}
 const coreF=()=>[0.55,1,1.3,1.5][Math.min(3,coreDepts().length)];
 const _r4Q47=r4Q;
-r4Q=function(sc){return Math.min(0.034,_r4Q47(sc)*coreF())};
+r4Q=function(sc){return Math.min(0.05,_r4Q47(sc)*coreF())};
 
 /* ===== v45.7: 최종 엔딩 · 가족의 한마디 ===== */
 function famQuotes(){const q=[],pw=S.g==='M'?'아빠':'엄마',ret=S.retireType==='age'?'정년':S.exit?'새 출발':'퇴직';
@@ -7211,6 +7223,46 @@ Object.assign(RXA,{
    if(inPop){if(now-openAt<350&&inPop.id==='toastov'){e.preventDefault();e.stopPropagation()}return}
    if(was||now-closeAt<450){e.preventDefault();e.stopPropagation()}};
  window.addEventListener('click',guard,true);window.addEventListener('touchstart',e=>{const t=e.target,p=t&&t.closest&&t.closest('#toastov');if(p&&Date.now()-openAt<350){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false})}
+
+/* ===== v46.52 밸런스 3차 점검 (2026-12-08) ===== */
+/* 1. 상점: 일시 아이템은 분류마다 반기에 하나, 강의는 같은 것 한 번, 회복·여가·인맥은 같은 품목 1년에 한 번, 구독은 끝난 뒤 다시 */
+function shopLim52(it){if(!it||it.line||!S)return '';const H=S.boughtH||{};
+  if(it.tc==='learn'&&(S.bought||[]).some(b=>b.id===it.id)&&!boughtNow(it.id))return '이미 들은 강의 · 같은 강의는 한 번만';
+  if(it.tc&&it.tc!=='sub'&&Object.keys(H).some(k=>H[k]===S.svc&&k!==it.id&&(ITEM(k)||{}).tc===it.tc))return "이 분류는 반기에 하나만 · 이번 반기에 이미 샀어요";
+  if((it.tc==='heal'||it.tc==='fun'||it.tc==='social')&&H[it.id]!=null&&H[it.id]!==S.svc&&S.svc-H[it.id]<2)return '같은 품목은 1년에 한 번 · 다음 반기에 다시';
+  if(it.dur&&buffN(it.id)>0&&!boughtNow(it.id))return '기간이 끝나면 다시 살 수 있어요';
+  return ''}
+const _buyOK52=buyOK;buyOK=function(it){if(!_buyOK52(it))return false;return !shopLim52(it)};
+/* 2. 생활비: 집이 없으면 월세, 나이가 들수록 생활비 증가 (본문 living 식에 반영) */
+function living52(){return (lineTier('house')?0:(isMarried()?120:70))+Math.max(0,S.age-30)*3}
+/* 5. 9급 → 8급 문턱 완화, 4급 문턱 상향 */
+THR[9]=48;THR[5]=91;
+const ym52=d=>{const m=String(d||'').match(/^(\d{4})\.(\d{2})/);return m?(+m[1])*12+(+m[2]):0};
+const lv52=n=>/대통령|훈장|포장/.test(n)?4:/국무총리|모범공무원/.test(n)?3:/장관|위원장/.test(n)?2:1;
+/* 6. 퇴직포상: 감봉 이상 또는 견책·불문경고 3회 이상이면 제외, 견책 1~2회는 한 단계 낮춤 */
+const MEDAL52=['홍조근정훈장','녹조근정훈장','옥조근정훈장','근정포장','대통령표창','국무총리표창','장관표창'];
+function discCnt52(){const d=S.recs.filter(r=>r.type==='징계');const heavy=d.filter(r=>/감봉|정직|강등|해임|파면/.test(r.name)).length;const light=d.length-heavy+S.recs.filter(r=>/불문경고/.test(r.name)).length;return {heavy,light}}
+const _medal52=medal;medal=function(){if(S.exit)return null;const c=discCnt52();if(c.heavy||c.light>=3)return null;
+  const saved=S.recs;S.recs=saved.filter(r=>r.type!=='징계');let m;try{m=_medal52()}finally{S.recs=saved}
+  if(m&&c.light){const i=MEDAL52.indexOf(m);m=i<0?m:(MEDAL52[i+c.light]||null)}return m};
+/* 징계 위기 때 최근 3년 안 표창이 있으면 한 단계 감경 (공무원 징계령 시행규칙 제4조 표창 공적 감경 참고) */
+const _rec52b=rec;rec=function(t,n){
+  if(t==='징계'&&S&&!/금품|향응|횡령|성비위|성희롱|음주|유출|정치/.test(n)){
+    const now=ym52(date()),used=S.mit52||[];
+    const aw=S.recs.filter(r=>r.type==='표창'&&now-ym52(r.d)<36&&!used.includes(r.d+r.name)).sort((a,b)=>lv52(b.name)-lv52(a.name))[0];
+    if(aw&&/^(견책|감봉)/.test(n)){(S.mit52=used).push(aw.d+aw.name);const why=n.replace(/^[^(]*/,'').trim();
+      if(/^견책/.test(n)){const r=_rec52b('처분',`불문경고 ${why} · 표창 감경`);S.penalty=Math.min(S.penalty||0,1);S._mit52='견책 → 불문경고';
+        log(`🏅 <b>표창 공적 감경</b> · 최근 받은 <b>${esc(aw.name)}</b>이(가) 참작돼 징계위원회가 <b>견책을 불문경고</b>로 낮췄다. 징계 기록은 남지 않고 승진 제한도 짧아진다.`,'good');return r}
+      const r=_rec52b('징계',`견책 ${why} · 표창 감경`);S._mit52='감봉 → 견책';
+      log(`🏅 <b>표창 공적 감경</b> · 최근 받은 <b>${esc(aw.name)}</b>이(가) 참작돼 징계위원회가 <b>감봉을 견책</b>으로 낮췄다.`,'good');return r}}
+  return _rec52b(t,n)};
+const _bigPen52=bigPen;bigPen=function(base,why){S._mit52=null;const p=_bigPen52(base,why);if(S._mit52){S.penalty=Math.max(1,(S.penalty||0)-1);S.money+=[0,150,450,600,1200][['견책','감봉 1월','감봉 3월','정직 1월','정직 3월'].indexOf(p)]||0;const q=S._mit52==='견책 → 불문경고'?'불문경고':'견책';S._mit52=null;return `${q} (표창 감경 · 원래 ${p})`}return p};
+/* 7. 라이벌: 나보다 직급이 뒤처지면 따라붙을 기회를 더 준다 */
+const _npcTick52=npcTick;npcTick=function(){_npcTick52();const n=S&&S.rivalId&&NPC(S.rivalId);
+  if(!n||n.retired||!n.rank||n.rank<=3||!S.rank||n.villain)return;const gap=n.rank-S.rank;
+  if(gap>0&&n.rankT>=(MIN_T[n.rank]||4)&&Math.random()<Math.min(0.3,0.1*gap+0.04)){n.rank--;n.rankT=0;try{raceNote(n)}catch(e){}(S.rivalPromos=S.rivalPromos||[]).push({d:date(),r:n.rank})}};
+/* 1-2. 영구 소장품·구독의 반기 스트레스 감소는 8까지 온전히, 넘는 부분은 30%만 (여러 개 겹쳐 스트레스가 늘 0이 되는 것 방지) */
+const _itemTick52=itemTick;itemTick=function(){const s0=S.stress;_itemTick52();const d=s0-S.stress;if(d>8)S.stress+=(d-8)*0.7};
 
 window.__sim={get S(){return S},act,evChoice,pickPost,newGame,setD:o=>Object.assign(D,o),svgScene,openX:(k,d,b)=>openX(k,d,b)};
 })();
